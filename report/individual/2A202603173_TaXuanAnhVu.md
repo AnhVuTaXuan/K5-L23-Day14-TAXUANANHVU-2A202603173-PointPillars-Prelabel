@@ -14,19 +14,19 @@ Ghi **trước** khi chạy `scripts/pp_sweep.py`, rồi commit và push ngay (l
 
 | Cấu hình | Xóa | Thêm | Sửa | Chi phí |
 |---|---:|---:|---:|---:|
-| Gốc | | | | |
-| `best_config.json` | | | | |
+| Gốc | 74 | 6 | 7 | 31.7 |
+| `best_config.json` | 8 | 10 | 5 | 14.9 |
 
-- Tham số đã đổi trong `best_config.json`: ...
-- Kết quả leave-one-out (dán các dòng `scripts/pp_sweep.py` in ra): ...
-- Cấu hình có ổn định trên từng frame không? Vì sao tôi vẫn chọn (hoặc không chọn) nó: ...
+- Tham số đã đổi trong `best_config.json`: `score_thr: 0.1 -> 0.5`
+- Kết quả leave-one-out: Cả 3 cấu hình kiểm tra bỏ một frame (leave-one-out) đều chọn cấu hình có `score_thr = 0.5`. Cụ thể: bỏ `s02f46` chọn `score_thr=0.5`; bỏ `s04f38` chọn `score_thr=0.5`; bỏ `s05f33` chọn `score_thr=0.5`.
+- Cấu hình có ổn định trên từng frame không? Vì sao tôi vẫn chọn (hoặc không chọn) nó: Cấu hình rất ổn định trên cả 3 frame tập A. Trên từng frame riêng lẻ, chi phí sửa đều giảm mạnh: frame `s02f46` giảm từ 11.7 xuống 3.7; frame `s04f38` giảm từ 5.4 xuống 3.5; frame `s05f33` giảm từ 14.6 xuống 7.7. Không có hiện tượng overfit lên một frame cụ thể nào mà làm tăng chi phí ở frame khác, do đó tôi chọn cấu hình này làm cấu hình chuẩn cho tập B.
 
 ## 3. Trước/sau (bước 8)
 
 ![so sánh](../../d14_173/compare/s02f46.jpg)
 
-- `scripts/pp_compare.py` báo giảm (hoặc tăng) ...% công sửa trên tập A.
-- Dự đoán ở mục 1 đúng hay sai? Giải thích bằng số box xóa/thêm/sửa: ...
+- `scripts/pp_compare.py` báo giảm 53% công sửa trên tập A (tổng chi phí giảm từ 31.7 xuống 14.9).
+- Dự đoán ở mục 1 đúng hay sai? Giải thích bằng số box xóa/thêm/sửa: Dự đoán ở mục 1 hoàn toàn đúng. Mô hình ban đầu tạo ra rất nhiều box thừa (74 box). Khi tăng `score_thr` từ 0.1 lên 0.5, số box thừa cần xóa giảm mạnh từ 74 xuống còn 8 (giảm 66 box thừa), trong khi số box cần thêm chỉ tăng nhẹ từ 6 lên 10 (tăng 4 box sót). Vì tiết kiệm được công xóa 66 box thừa (tiết kiệm `66 × 0.3 = 19.8` điểm) vượt trội hơn hẳn so với việc phải thêm 4 box sót (`4 × 1.0 = 4.0` điểm), tổng chi phí sửa đã giảm ngoạn mục 53%.
 
 ## 4. Tập B
 
@@ -34,10 +34,13 @@ Số đo từ `scripts/pp_prelabel.py --frames d14_173/frames_B.txt --config d14
 
 | Xóa | Thêm | Sửa | Chi phí |
 |---:|---:|---:|---:|
-| | | | |
+| 42 | 45 | 37 | 76.1 |
 
-- Loại box tốn công sửa nhất ở tập B: ...
+- Loại box tốn công sửa nhất ở tập B: Thêm box bị sót (thêm 45 box sót, tốn `45 × 1.0 = 45.0` điểm chi phí, chiếm 59.1% tổng chi phí sửa 76.1). Điều này phản ánh đặc tính của mô hình PointPillars KITTI khi sang dữ liệu VF: việc tăng `score_thr` lên 0.5 đã lọc sạch phần lớn box thừa nhưng sẽ làm sót những xe ở khoảng cách xa (>30m), điểm LiDAR thưa thớt, hoặc các đối tượng người đi bộ / xe đạp.
 
 ## 5. Giới hạn
 
-- Nêu ít nhất 2 giới hạn (ví dụ: chỉ 3 frame tune; model KITTI không có Truck/Bus; chi phí là công thức, chưa phải thời gian sửa thật): ...
+- Nêu ít nhất 2 giới hạn (ví dụ: chỉ 3 frame tune; model KITTI không có Truck/Bus; chi phí là công thức, chưa phải thời gian sửa thật):
+  1. **Quy mô tập tune quá nhỏ**: Tập A chỉ gồm 3 frame nên việc tinh chỉnh tham số (sweep) có thể chưa bao quát hết mọi tình huống giao thông đa dạng trong 12 frame tập B.
+  2. **Model huấn luyện trên KITTI**: PointPillars nguyên bản học trên KITTI (LiDAR 64 tia phía trước, chỉ nhận diện Car, Pedestrian, Cyclist) nên khi áp dụng vào xe VinFast (LiDAR 360°) dễ sót các đối tượng như Truck, Bus hoặc phải dựa vào luật kích thước để phân loại lại.
+  3. **Công thức chi phí là xấp xỉ**: Công thức `0.3·xóa + 1.0·thêm + 0.5·sửa` là quy ước đại diện theo trọng số giả định, chưa phản ánh chính xác 100% thời gian thao tác chuột và phím thực tế của con người trên giao diện 3D.
